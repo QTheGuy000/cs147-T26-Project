@@ -4,13 +4,17 @@
 #include <PubSubClient.h>
 #include <Preferences.h>
 #include <Wire.h>
+#include <time.h>
 #include "iot_common.h"
 #include "iot_display.h"
 #include "iot_provision.h"
 #include "iot_pins.h"
+#include "iot_ca_certs.h"
+
 
 // ---------------- Team settings (not secret) ----------------
 #define TEAM_ID "T26"   // your team number from Canvas, e.g. "T07"
+uint32_t STATION_ID = 01;
 
 constexpr uint16_t MQTT_PORT        = 8883;    // MQTT over TLS
 constexpr uint16_t MQTT_KEEPALIVE_S = 15;      // broker declares us dead after ~1.5 x this
@@ -19,6 +23,7 @@ constexpr uint32_t BACKOFF_START_MS = 1000;    // first MQTT retry after 1 s ...
 constexpr uint32_t BACKOFF_MAX_MS   = 30000;   // ... doubling up to 30 s
 constexpr uint32_t TIMEOUT_MS = 15000;
 constexpr uint32_t DEBOUNCE_MS = 50;
+constexpr uint32_t SCREEN_TIMEOUT_MS = 30000;
 
 // ---------------- Globals ----------------
 struct Credentials {
@@ -43,6 +48,9 @@ uint32_t lastMqttTry = 0;
 uint32_t seqNo       = 0;      // message counter: gaps in seq = lost messages
 uint32_t pubOk = 0, pubFail = 0, reconnects = 0;
 
+constexpr uint32_t HEARTBEAT_INTERVAL_MS = 300000;
+uint32_t lastHeartbeat = 0;
+
 bool surveyUp = false;
 uint32_t surveyStartTime = 0;
 bool previousPir = LOW;
@@ -52,6 +60,8 @@ bool yesState = HIGH;
 bool noState = HIGH;
 uint32_t yesChange = 0;
 uint32_t noChange = 0;
+uint32_t lastScreenActivity = 0;
+bool screenOn = true;
 
 // ============================================================================================
 // Part B: credentials in NVS (Preferences)
@@ -59,11 +69,6 @@ uint32_t noChange = 0;
 
 // Load credentials from NVS into `creds`. Returns true if the required ones are present.
 bool loadCredentials() {
-  // TODO 1: open the NVS namespace READ-ONLY: prefs.begin(NVS_NAMESPACE, true);
-  //         read the five keys into creds with prefs.getString("key", ""):
-  //           "wifi_ssid", "wifi_pass", "mqtt_host", "mqtt_user", "mqtt_pass"
-  //         then prefs.end(). Return true only if wifi_ssid, mqtt_host and mqtt_user are
-  //         not empty (an open Wi-Fi network may have an empty password).
   prefs.begin(NVS_NAMESPACE, true);
 
   creds.wifiSsid = prefs.getString("wifi_ssid", "");
@@ -81,9 +86,6 @@ bool loadCredentials() {
 
 // Write `creds` to NVS.
 void saveCredentials() {
-  // TODO 2: open the namespace read-write (prefs.begin(NVS_NAMESPACE, false)), store the
-  //         five values with prefs.putString("key", value) using the SAME key names as
-  //         in TODO 1, then prefs.end().
    prefs.begin(NVS_NAMESPACE, false);
 
   prefs.putString("wifi_ssid", creds.wifiSsid);
@@ -141,13 +143,7 @@ void runProvisioning() {
 // ============================================================================================
 
 void configureMqtt() {
-  // TODO 3: set up the TLS socket and the MQTT client.
-  //   (a) net.setInsecure();  with a LOUD comment saying what it means (see the handout).
-  //   (b) mqtt.setServer(creds.mqttHost.c_str(), MQTT_PORT);
-  //       (PubSubClient keeps the POINTER, so creds.mqttHost must not change afterwards.)
-  //   (c) mqtt.setKeepAlive(MQTT_KEEPALIVE_S); mqtt.setSocketTimeout(5); mqtt.setBufferSize(512);
-  //NOT VERIFYING BROKER, LAB 6 FIXES THIS
-    net.setInsecure();
+  net.setCACert(EMQX_ROOT_CA_PEM);
 
   mqtt.setServer(creds.mqttHost.c_str(), MQTT_PORT);
   mqtt.setKeepAlive(MQTT_KEEPALIVE_S);
@@ -180,13 +176,7 @@ bool mqttConnect() {
   Serial.print(MQTT_PORT);
   Serial.print(" as ");
   Serial.println(clientId);
-
-  // TODO 4: connect WITH a Last Will, then announce that we are online.
-  //   (a) mqtt.connect(clientId, user, password, willTopic, willQos, willRetain, willMessage)
-  //       Will: topic TOPIC_STATUS, QoS 1, retained true, message "offline".
-  //       Use .c_str() for the String values. If it returns false, return false.
-  //   (b) publish "online" to TOPIC_STATUS with retained = true, so a dashboard that starts
-  //       later still sees the current state. (PubSubClient publishes at QoS 0 only.)
+  
   bool connected = mqtt.connect(
     clientId.c_str(),
     creds.mqttUser.c_str(),
@@ -258,9 +248,9 @@ void maintainMqtt() {
 
 }
 
+
 bool publishResponse(const char* input) {
-  if (!mqtt.connected())
-  {
+  if (!mqtt.connected()) {
     Serial.println("Publish fail");
     pubFail++;
     return false;
@@ -271,9 +261,9 @@ bool publishResponse(const char* input) {
   snprintf(
     buf,
     sizeof(buf),
-    "{\"seq\":%lu,\"team\":\"%s\",\"response\":\"%s\",\"uptime_s\":%lu}",
+    "{\"seq\":%lu,\"station_id\":%lu,\"response\":\"%s\",\"uptime_s\":%lu}",
     (unsigned long)++seqNo,
-    TEAM_ID,
+    (unsigned long)STATION_ID,
     input,
     (unsigned long)(millis() / 1000)
   );
@@ -288,25 +278,76 @@ bool publishResponse(const char* input) {
     Serial.print("Published ");
     Serial.println(buf);
     pubOk++;
-  }
-  else
-  {
-    Serial.println("Failed publish ");
+  } else {
+    Serial.println("Failed publish");
     pubFail++;
   }
 
   return success;
 }
 
+void publishHeartbeat() {
+  if (!mqtt.connected()) {
+    return;
+  }
+
+  struct tm timeinfo;
+  char timestamp[30] = "time_not_synced";
+
+  if (getLocalTime(&timeinfo, 100)) {
+    strftime(
+      timestamp,
+      sizeof(timestamp),
+      "%Y-%m-%dT%H:%M:%SZ",
+      &timeinfo
+    );
+  }
+
+  char buf[192];
+
+  snprintf(
+    buf,
+    sizeof(buf),
+    "{\"station_id\":\"%lu\",\"type\":\"heartbeat\","
+    "\"uptime_s\":%lu,\"timestamp\":\"%s\","
+    "\"rssi\":%d,\"reconnects\":%lu}",
+    (unsigned long)STATION_ID,
+    (unsigned long)(millis() / 1000),
+    timestamp,
+    (int)WiFi.RSSI(),
+    (unsigned long)reconnects
+  );
+
+  if (mqtt.publish(TOPIC_STATUS.c_str(), buf, false)) {
+    Serial.print("Heartbeat sent: ");
+    Serial.println(buf);
+  } else {
+    Serial.println("Heartbeat publish failed");
+  }
+}
+
+
+inline void iotDisplayOff() {
+  iotDisplay().ssd1306_command(SSD1306_DISPLAYOFF);
+}
+
+inline void iotDisplayOn() {
+  iotDisplay().ssd1306_command(SSD1306_DISPLAYON);
+}
+
 void beginSurvey() {
   if(surveyUp) return;
+
+  iotDisplayOn();
+  screenOn = true;
+  lastScreenActivity = millis();
 
   surveyUp = true;
   surveyStartTime = millis();
   Serial.println("Survey has begun.");
 
   iotDisplayLines(
-    "Do you agree?",
+    "Did you enjoy the lecture?",
     "Yes          No"
   );
 }
@@ -373,16 +414,17 @@ void handleButtons()
 // ============================================================================================
 
 void printHelp() {
-  Serial.println("Commands: HELP | STATUS | QUESTION | SENDYES | SENDNO | PROVISION | FORGET");
+  Serial.println("Commands: HELP | STATUS | SENDYES | SENDNO | PROVISION | FORGET");
 }
 
 void printStatus() {
-  Serial.print("Team "); Serial.print(TEAM_ID); Serial.print("  client id "); Serial.println(clientId);
+  Serial.print("Team "); Serial.print(TEAM_ID); Serial.print("  client id "); Serial.println(clientId); Serial.print("  station id "); Serial.println(STATION_ID);
   printCredentials();
   Serial.print("  Wi-Fi: "); Serial.println(WiFi.status() == WL_CONNECTED ? "connected" : "down");
   Serial.print("  MQTT : "); Serial.println(mqttStateText(mqtt.state()));
   Serial.print("  published ok/failed: "); Serial.print(pubOk); Serial.print("/"); Serial.print(pubFail);
   Serial.print("  reconnects: "); Serial.println(reconnects);
+  Serial.println("Uptime: "); Serial.print(millis() / 1000); Serial.println(" seconds");
 }
 
 // A clean DISCONNECT tells the broker "I left on purpose", so it does NOT send the Last Will.
@@ -452,9 +494,17 @@ void setup() {
     printCredentials();
   }
 
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
   WiFi.mode(WIFI_STA);
   configureMqtt();
   printHelp();
+}
+
+void handleScreenTimeout() {
+  if (screenOn && millis() - lastScreenActivity >= SCREEN_TIMEOUT_MS) {
+    iotDisplayOff();
+    screenOn = false;
+  }
 }
 
 void loop() {
@@ -462,6 +512,11 @@ void loop() {
   maintainWiFi();
   maintainMqtt();
   mqtt.loop();   // EVERY pass: sends keepalive pings, reads incoming packets
+
+  if (millis() - lastHeartbeat >= HEARTBEAT_INTERVAL_MS) {
+    lastHeartbeat = millis();
+    publishHeartbeat();
+  }
 
   bool currentPir = digitalRead(IoTPins::PIR);
   if(currentPir == HIGH && previousPir == LOW)
@@ -485,5 +540,6 @@ void loop() {
   if (!surveyUp && iotEvery(1000, lastDraw)) {
     const bool w = (WiFi.status() == WL_CONNECTED);
   }
+
+  handleScreenTimeout();
 }
-//
