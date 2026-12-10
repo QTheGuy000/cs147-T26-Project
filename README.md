@@ -1,24 +1,18 @@
-# Lab 5: Cloud Communication (MQTT over TLS)
+# Team 26 Project: Poll Response Collection System
 
-Your ESP32 publishes BMP280 temperature/pressure and the knob position to your own
-**HiveMQ Cloud** broker over MQTT on port 8883 (TLS). **Node-RED** on a team laptop subscribes,
-draws a live dashboard, and raises an alert when the broker reports your device **offline**
-(its Last Will).
+This project is an autonomous polling station that can collect responses from individuals passing through an area. It is designed to sense when an individual passes by and display a question to be answered. The respondant can use either of the two buttons to relay a yes or a no answer to the system. That system then sends a json packet of information to an emqx cloud over mqtt using port 8883. A laptop can use Node-RED to subscribe to the topic in order to recieve this sent information, draw a live dashboard, and write that information to a csv file to be stored locally and accessed by the team.
 
 ```
-BMP280 + pot -> ESP32 --Wi-Fi/TLS/MQTT:8883--> HiveMQ Cloud --> Node-RED (dashboard + alert)
+PIR motion sensor -> Respondant input -> ESP32 --Wi-Fi/TLS/MQTT:8883--> HiveMQ Cloud --> Node-RED (dashboard + csv file)
 ```
 
-## Build and run
+## In order to run this program
 1. Open this folder in VS Code with PlatformIO. Build once to download the libraries.
-2. Set `TEAM_ID` at the top of `src/main.cpp` (e.g. `"T07"`).
-3. Complete TODOs 1-6 in `src/main.cpp` (search for TODO). It compiles before you start.
-   Until TODO 1 and 2 are done, the board asks for credentials on every boot.
-4. Upload, open the Serial Monitor (115200). On first boot, type your Wi-Fi and HiveMQ
+2. Ensure that the pins the parts are plugged into match the pins specified in iot_pins.h
+3. Upload, open the Serial Monitor (115200). On first boot, type your Wi-Fi and HiveMQ
    credentials when asked. They are stored in NVS flash, not in the code.
-5. Node-RED: import `nodered/flows.json`, set the broker host and credentials, finish the
-   two TODOs in the flow (gauge/chart, offline alert), Deploy, open
-   http://localhost:1880/dashboard/lab5
+4. Node-RED: import `nodered/flows.json`, set the broker host and credentials, deploy, open
+   http://localhost:1880/dashboard
 
 Serial commands: at startup `PROVISION` / `FORGET` (3 s window, press EN to reboot);
 while running `HELP`, `STATUS`, `PUB`, `PROVISION`, `FORGET`.

@@ -14,7 +14,7 @@
 
 // ---------------- Team settings (not secret) ----------------
 #define TEAM_ID "T26"   // your team number from Canvas, e.g. "T07"
-uint32_t STATION_ID = 01;
+uint32_t STATION_ID = 1;
 
 constexpr uint16_t MQTT_PORT        = 8883;    // MQTT over TLS
 constexpr uint16_t MQTT_KEEPALIVE_S = 15;      // broker declares us dead after ~1.5 x this
@@ -34,7 +34,7 @@ struct Credentials {
 Credentials creds;
 
 Preferences prefs;
-constexpr const char* NVS_NAMESPACE = "iot-lab5";   // max 15 characters
+constexpr const char* NVS_NAMESPACE = "iot-project";   // max 15 characters
 
 WiFiClientSecure net;          // TLS socket
 PubSubClient mqtt(net);        // MQTT client running on top of the TLS socket
@@ -62,6 +62,8 @@ uint32_t yesChange = 0;
 uint32_t noChange = 0;
 uint32_t lastScreenActivity = 0;
 bool screenOn = true;
+String lastMessageTimestamp = "";
+String lastMessageResponse = "";
 
 // ============================================================================================
 // Part B: credentials in NVS (Preferences)
@@ -256,16 +258,36 @@ bool publishResponse(const char* input) {
     return false;
   }
 
+  struct tm timeinfo;
+  char timestamp[30] = "time_not_synced";
+
+  if(getLocalTime(&timeinfo, 100))
+  {
+    strftime(
+      timestamp,
+      sizeof(timestamp),
+      "%Y-%m-%dT%H:%M:%SZ",
+      &timeinfo
+    );
+  }
+
+  if(lastMessageTimestamp == timestamp && lastMessageResponse == input)
+  {
+    Serial.println("Duplicate message");
+    return false;
+  }
+
   char buf[192];
 
   snprintf(
     buf,
     sizeof(buf),
-    "{\"seq\":%lu,\"station_id\":%lu,\"response\":\"%s\",\"uptime_s\":%lu}",
+    "{\"seq\":%lu,\"station_id\":%lu,\"response\":\"%s\",\"uptime_s\":%lu,\"timestamp\":\"%s\"}",
     (unsigned long)++seqNo,
     (unsigned long)STATION_ID,
     input,
-    (unsigned long)(millis() / 1000)
+    (unsigned long)(millis() / 1000),
+    timestamp
   );
 
   bool success = mqtt.publish(
@@ -278,6 +300,8 @@ bool publishResponse(const char* input) {
     Serial.print("Published ");
     Serial.println(buf);
     pubOk++;
+    lastMessageResponse = input;
+    lastMessageTimestamp = timestamp;
   } else {
     Serial.println("Failed publish");
     pubFail++;
@@ -374,11 +398,11 @@ void handleButtons()
       surveyUp = false;
       if(sent)
       {
-        iotDisplayLines("Yes answer recorded", "Thank you");
+        iotDisplayLines("Answer selected: \"Yes\"", "Thank you");
       }
       else
       {
-        iotDisplayLines("Yes answer selected", "Publish failed");
+        iotDisplayLines("Answer selected: \"Yes\"", "Publish failed");
       }
         return;
     }
@@ -398,11 +422,11 @@ void handleButtons()
 
       if(sent)
       {
-        iotDisplayLines("No answer recorded", "Thank you");
+        iotDisplayLines("Answer selected: \"No\"", "Thank you");
       }
       else
       {
-        iotDisplayLines("No answer selected", "Publish failed");
+        iotDisplayLines("Answer selected: \"No\"", "Publish failed");
       }
       return;
     }
@@ -496,6 +520,7 @@ void setup() {
 
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(true);
   configureMqtt();
   printHelp();
 }

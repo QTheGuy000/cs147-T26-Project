@@ -10,19 +10,19 @@
 
 namespace IoTPins {
   // Basic I/O
-  constexpr uint8_t LED_1      = 2;    // Red LED (also the onboard LED on many boards)
-  constexpr uint8_t LED_2      = 4;    // Yellow LED
-  constexpr uint8_t LED_3      = 15;   // Green LED
+  constexpr uint8_t LED_1      = 33;    // Red LED (also the onboard LED on many boards)
+  constexpr uint8_t LED_2      = 32;    // Yellow LED
+  constexpr uint8_t LED_3      = 27;   // Green LED
   constexpr uint8_t BUZZER     = 27;   // Passive buzzer, driven with tone()
-  constexpr uint8_t BUTTON_1   = 32;   // Use INPUT_PULLUP with button to GND
-  constexpr uint8_t BUTTON_2   = 33;   // Use INPUT_PULLUP with button to GND
+  constexpr uint8_t BUTTON_1   = 22;   // Use INPUT_PULLUP with button to GND
+  constexpr uint8_t BUTTON_2   = 4;   // Use INPUT_PULLUP with button to GND
   constexpr uint8_t POT_ADC    = 34;   // ADC1 input-only pin
   constexpr uint8_t SERVO_PWM  = 13;   // Servo signal (orange wire); servo powered from the 5 V rail
-  constexpr uint8_t PIR = 12;
+  constexpr uint8_t PIR = 15;
 
   // I2C bus: BMP280, MPU6050, ATECC608A Qwiic breakout
   constexpr uint8_t I2C_SDA    = 21;
-  constexpr uint8_t I2C_SCL    = 22;
+  constexpr uint8_t I2C_SCL    = 12;
   // Double check addresses
   constexpr uint8_t BMP280_ADDR = 0x76;
   constexpr uint8_t MPU6050_ADDR = 0x68;
