@@ -35,14 +35,24 @@ PIR motion sensor -> Display activates -> Respondant selects yes or no -> ESP32 
 
 Serial commands: at startup `PROVISION` / `FORGET` (3 s window, press EN to reboot);
 while running
-`HELP`: Display a list of the available commands,
-`STATUS`: Display the WiFi and MQTT stats,
-`SENDYES`: Publish a yes response to test the system, `SENDNO`: Publish a no response to test the system, `PROVISION`: Re enter WiFi and MQTT credentials, `FORGET`: Erases credentials stored on the ESP32.
+`HELP`: Display a list of the available commands
+`STATUS`: Display the WiFi and MQTT stats
+`SENDYES`: Publish a yes response to test the system
+`SENDNO`: Publish a no response to test the system
+`PROVISION`: Re enter WiFi and MQTT credentials
+`FORGET`: Erases credentials stored on the ESP32.
 
 Wiring:
-D22: Yes Button, D4: No Button, D15: PIR Motion Sensor, D18: SCK port on OLED, D23: SDA port on OLED, TX2: RES port on OLED, RX2: DC port on OLED, D5: CS port on OLED
+`D22`: Yes Button
+`D4`: No Button
+`D15`: PIR Motion Sensor
+`D18`: SCK port on OLED
+`D23`: SDA port on OLED
+`TX2`: RES port on OLED
+`RX2`: DC port on OLED
+`D5`: CS port on OLED
 
 Topics:
-iot/T26/response: Provides a JSON of information of the following. seq: the incrementing message ID, station_id: the manually set ID of the polling station, response: the selected answer, uptime_s: the device uptime in seconds, and timestamp: the date and time of the response
+`iot/T26/response`: Provides a JSON of information of the following. seq: the incrementing message ID, station_id: the manually set ID of the polling station, response: the selected answer, uptime_s: the device uptime in seconds, and timestamp: the date and time of the response
 
-iot/T26/status: Provides a repeating heartbeat status and information on whether the device is running and what time the status was sent.
+`iot/T26/status`: Provides a repeating heartbeat status and information on whether the device is running and what time the status was sent.
